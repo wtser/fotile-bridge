@@ -320,22 +320,6 @@ HA 里对应 `binary_sensor.*_GSCDoorLockSta`（名称「果蔬篮」）。
 
 自动化里要读这类值时，用 `_readonly` 那个传感器，就不会碰到 `unavailable`。
 
-
-## 格力空调：化霜状态（可选）
-
-内置 Gree 集成只暴露 climate + 面板灯/静音/新风/额外风扇几个开关，协议里还有
-`Defrost`（化霜，0/1）字段没有映射。add-on 可以额外轮询它：
-
-```yaml
-gree_enabled: true
-gree_host: "192.168.31.29"     # 空调的局域网 IP（路由器 DHCP 里查）
-gree_poll_seconds: 30
-```
-
-启用后通过 MQTT Discovery 添加一个 **binary_sensor「化霜中」**（设备「格力空调 …（协议扩展）」），
-并自带 online/offline 可用性。轮询走 UDP 7000 的 V3 协议（scan → bind → status），
-额外依赖 `pycryptodome`。
-
 ## 排错
 
 | 现象 | 原因 | 处理 |

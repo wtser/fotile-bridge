@@ -1,5 +1,5 @@
 name: Fotile Bridge
-version: "0.12.0"
+version: "0.11.13"
 slug: fotile_bridge
 description: 方太智能家电 ↔ Home Assistant 桥接（云端 MQTT 中转 + 本地实体）
 url: https://github.com/zzliux/fotile-bridge
@@ -33,9 +33,6 @@ options:
   relay_upstream: "121.41.80.81"
   availability_fresh: 900
   show_experimental: false
-  gree_enabled: false
-  gree_host: ""
-  gree_poll_seconds: 30
 schema:
   http_port: port
   mqtt_port: port
@@ -58,6 +55,3 @@ schema:
   relay_upstream: str
   availability_fresh: int(0,86400)
   show_experimental: bool
-  gree_enabled: bool
-  gree_host: str
-  gree_poll_seconds: int(5,600)

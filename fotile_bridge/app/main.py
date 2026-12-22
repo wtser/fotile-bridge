@@ -8,7 +8,6 @@ import os
 from .cloud import CloudServer
 from .cloud_mirror import CloudMirror
 from .relay import MqttRelay
-from .gree import GreeDefrostPoller
 from .config import load_config
 from .mqtt_bridge import MqttBridge
 from .profile import ProfileStore
@@ -54,11 +53,6 @@ async def run() -> None:
             mirror.start()
         except Exception as exc:  # noqa: BLE001
             LOG.error("cloud mirror failed to start: %s", exc)
-
-    if cfg.gree_enabled and cfg.gree_host:
-        gree = GreeDefrostPoller(cfg, bridge.publish)
-        asyncio.create_task(gree.run())
-        LOG.info("gree defrost poller enabled for %s", cfg.gree_host)
 
     LOG.info("fotile bridge ready")
     await asyncio.Event().wait()

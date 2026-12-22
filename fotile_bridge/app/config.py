@@ -33,10 +33,6 @@ class Config:
     # add-on 重启后，若设备最近活跃时间不超过该秒数，直接恢复为 online
     availability_fresh: int = 900
     show_experimental: bool = False
-    # 格力空调协议扩展（化霜状态）：轮询 UDP 7000 的 Defrost 列
-    gree_enabled: bool = False
-    gree_host: str = ""
-    gree_poll_seconds: int = 30
 
 
 def load_config(path: str = "/data/options.json") -> Config:
@@ -68,8 +64,5 @@ def load_config(path: str = "/data/options.json") -> Config:
         relay_upstream=str(raw.get("relay_upstream") or "121.41.80.81"),
         availability_fresh=int(raw.get("availability_fresh", os.environ.get("FOTILE_AVAILABILITY_FRESH", 900))),
         show_experimental=bool(raw.get("show_experimental", False)),
-        gree_enabled=bool(raw.get("gree_enabled", os.environ.get("FOTILE_GREE_ENABLED", "0") not in ("0", "false", ""))),
-        gree_host=str(raw.get("gree_host") or os.environ.get("FOTILE_GREE_HOST", "")),
-        gree_poll_seconds=int(raw.get("gree_poll_seconds", 30)),
     )
     return cfg
