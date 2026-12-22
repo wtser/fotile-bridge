@@ -1,0 +1,68 @@
+{
+  "productId": "102FA",
+  "model": "JBCD6E-03-N10",
+  "name": "方太 N10 洗碗机",
+  "powerKey": "PowerSwitchAll",
+  "fields": {
+    "PowerSwitchAll": {"name": "电源（原始值）", "icon": "mdi:power", "enabled": false},
+    "WorkState": {
+      "name": "工作状态", "icon": "mdi:state-machine",
+      "values": {"0": "已关机", "1": "待机", "2": "运行中", "3": "暂停", "4": "完成", "6": "预约等待"},
+      "note": "沿用 1032A 枚举，待 N10 实测确认"
+    },
+    "RunState": {
+      "name": "运行状态", "icon": "mdi:play-circle-outline",
+      "values": {"0": "停止", "1": "运行"}
+    },
+    "WorkMode": {"name": "当前程序", "icon": "mdi:dishwasher", "enabled": true, "note": "N10 程序枚举待实测确认"},
+    "SetAppointmentTime": {"name": "预约启动", "icon": "mdi:clock-outline", "decode": "hhmm_day", "note": "(天*24+小时)*256+分钟；6144/0 未设置"},
+    "DetergentLevel": {"name": "洗碗液余量", "icon": "mdi:bottle-tonic-outline"},
+    "SoftensaltLevel": {"name": "软水盐档位", "icon": "mdi:shaker-outline"},
+    "DefaultModeSwitch": {"name": "默认模式开关", "icon": "mdi:toggle-switch-outline", "enabled": false},
+    "DefaultWorkMode": {"name": "默认程序", "icon": "mdi:dishwasher", "enabled": false},
+    "DoorLockSta": {"name": "门锁（1=已上锁）", "entity": "binary_sensor", "icon": "mdi:door-closed-lock"},
+    "Reminder": {"name": "提醒", "icon": "mdi:bell-outline"},
+    "ErrorNum": {"name": "故障码", "icon": "mdi:alert-circle-outline"},
+    "SetWorkTime": {"name": "设定工作时长", "unit": "min", "device_class": "duration", "icon": "mdi:clock-digital", "decode": "hhmm"},
+    "DefAddFunH": {"name": "默认附加功能(高)", "icon": "mdi:plus-box-outline", "enabled": false},
+    "DefAddFunL": {"name": "默认附加功能(低)", "icon": "mdi:plus-box-outline", "enabled": false},
+    "ClRemTime": {"name": "剩余时间", "unit": "min", "device_class": "duration", "icon": "mdi:timer-sand", "decode": "hhmm", "note": "小时*256+分钟"},
+    "StRemTime": {"name": "存储剩余时间", "unit": "min", "device_class": "duration", "icon": "mdi:timer-outline", "decode": "hhmm", "enabled": false},
+    "StoreTotalTime": {"name": "保洁存储(天)", "unit": "d", "device_class": "duration", "icon": "mdi:calendar-range", "enabled": false},
+    "AutoOffTime": {"name": "自动关机时长", "icon": "mdi:timer-off-outline", "enabled": false},
+    "PowKeyMode": {"name": "电源键模式", "icon": "mdi:gesture-tap-button", "enabled": false},
+    "AirDryMode": {"name": "风干模式", "icon": "mdi:weather-windy", "enabled": false},
+    "DefStoreTime": {"name": "默认存储天数", "unit": "d", "device_class": "duration", "icon": "mdi:calendar-clock", "enabled": false},
+    "SmartChamber": {"name": "智能腔体", "icon": "mdi:auto-fix", "enabled": false},
+    "PersonalSetSta": {"name": "个性化设置", "icon": "mdi:account-cog", "enabled": false},
+    "AddFunH": {"name": "附加功能(高)", "icon": "mdi:plus-box-outline", "enabled": false},
+    "AddFunL": {"name": "附加功能", "icon": "mdi:plus-box-outline", "enabled": false},
+    "BreathEffect": {"name": "呼吸灯", "icon": "mdi:lightbulb-on-outline", "enabled": false},
+    "GetWeather": {"name": "获取天气", "icon": "mdi:weather-partly-cloudy", "enabled": false},
+    "ConvBowlPlace": {"name": "果蔬篮位置", "icon": "mdi:basket", "enabled": false},
+    "ValleyAppoint": {"name": "谷电预约", "icon": "mdi:calendar-clock", "enabled": false},
+    "ValleyMode": {"name": "谷电模式", "icon": "mdi:transmission-tower", "enabled": false},
+    "ValleyAddFunH": {"name": "谷电附加功能(高)", "icon": "mdi:plus-box-outline", "enabled": false},
+    "ValleyAddFunL": {"name": "谷电附加功能(低)", "icon": "mdi:plus-box-outline", "enabled": false},
+    "ValleyStoreTime": {"name": "谷电存储时间", "unit": "h", "device_class": "duration", "icon": "mdi:timer-outline", "enabled": false},
+    "AllowRemoteControl": {"name": "允许远程控制", "entity": "binary_sensor", "icon": "mdi:remote", "enabled": false},
+    "AuthType": {"name": "授权类型", "icon": "mdi:key-outline", "enabled": false},
+    "NewRemoteAuth": {"name": "远程授权类型", "icon": "mdi:key-outline", "enabled": false}
+  },
+  "commands": {
+    "power": {"options": {"on": {"PowerSwitchAll": 1}, "off": {"PowerSwitchAll": 0}}},
+    "appointment": {"field": "SetAppointmentTime"},
+    "start": {"button": {"name": "洗碗机继续"}, "sequence": [{"WorkState": 1}]},
+    "pause": {"button": {"name": "洗碗机暂停"}, "sequence": [{"WorkState": 2}]},
+    "stop": {"button": {"name": "洗碗机取消"}, "sequence": [{"WorkState": 0}]},
+    "start_program": {"button": {"name": "启动洗碗程序"}, "program": true}
+  },
+  "controls": [],
+  "programs": {},
+  "text_controls": [{"field": "WorkState", "name": "工作状态(原始值)"}],
+  "switches": [],
+  "_notes": {
+    "status": "首版骨架：字段中文名已配，WorkState 枚举沿用 1032A 待确认，WorkMode 程序映射待抓 App 控制报文后补",
+    "programs": "按 1032A 的控件格式，在 programs 里填 程序名 -> {WorkMode:N} 即可生成程序选择和启动按钮"
+  }
+}
