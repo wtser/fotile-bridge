@@ -232,6 +232,8 @@ class MqttBridge:
                 "StoreTotalTime": int(store) if spec.get("store") else 0,
                 "PowerSwitchAll": 1,
             }
+            if "AddFunH" in spec:
+                body["AddFunH"] = int(spec["AddFunH"])
             self.publish(control_topic, json.dumps(body), False)
             LOG.info("start selected program %s (WorkMode=%s)", name, body["WorkMode"])
             return
