@@ -409,3 +409,13 @@ def test_gated_control_has_readonly_mirror():
     # 镜像不带条件可用性，只有设备在线这一层
     assert "availability" not in ro
     assert ro["availability_topic"] == "fotile/availability/1149539722"
+
+
+def test_gree_cipher_roundtrip():
+    try:
+        from app.gree import _encrypt, _decrypt, GENERIC_KEY
+    except Exception:
+        import pytest
+        pytest.skip("pycryptodome not installed")
+    data = {"t": "status", "mac": "aabbccddeeff", "cols": ["Defrost"]}
+    assert _decrypt(_encrypt(data, GENERIC_KEY), GENERIC_KEY) == data

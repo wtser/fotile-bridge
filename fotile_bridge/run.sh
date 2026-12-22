@@ -40,6 +40,7 @@ if bridge_host:
         'topic homeassistant/# out 0',
         'topic fotile/state/# out 0',
         'topic fotile/availability/# out 0',
+        'topic gree/# out 0',
         'topic fotile/+/+/gsc_program out 0',
         'topic fotile/+/+/set in 0',
         'topic fotile/+/+/program in 0',
