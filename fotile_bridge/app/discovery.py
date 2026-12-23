@@ -255,6 +255,8 @@ class Discovery:
         if field.entity == "binary_sensor":
             payload["payload_on"] = "1"
             payload["payload_off"] = "0"
+            # 之前通用发现可能生成过同名 sensor 实体，把旧配置清掉避免重复
+            self.publish(f"homeassistant/sensor/{node}/config", "", True)
         else:
             if field.unit:
                 payload["unit_of_measurement"] = field.unit

@@ -182,9 +182,10 @@
       "enabled": false
     },
     "ConvBowlPlace": {
-      "name": "果蔬篮位置",
-      "icon": "mdi:basket",
-      "enabled": false
+      "name": "预留字段(ConvBowlPlace)",
+      "icon": "mdi:help-circle-outline",
+      "enabled": false,
+      "note": "N10 没有果蔬篮功能，该字段是设备上报的未使用/预留字段"
     },
     "ValleyAppoint": {
       "name": "谷电预约",
@@ -379,6 +380,7 @@
     "status": "N10 (JBCD6E-03-N10) 实测版：WorkState/WorkMode/程序映射均来自方太 App 控制报文抓取",
     "programs_mapping": "0日常洗 1超快洗 2超净洗 3晶亮洗 4蒸汽清洁 5节能洗 6智能洗 128预冲洗 129母婴洗 130静音洗 131煲仔锅 132独立消杀 133独立烘干 136餐前暖碟",
     "start_payload": "App 启动示例 {\"WorkMode\":0,\"WorkState\":1,\"AddFunH\":0,\"AddFunL\":1,\"StoreTotalTime\":1,\"PowerSwitchAll\":1}",
-    "pause_cancel": "暂停 {\"WorkState\":2}；取消 {\"WorkState\":0}"
+    "pause_cancel": "暂停 {\"WorkState\":2}；取消 {\"WorkState\":0}",
+    "no_basket": "N10 无果蔬篮子功能，profile 不含 gsc 配置；ConvBowlPlace 为设备上报的预留字段，默认隐藏"
   }
 }
