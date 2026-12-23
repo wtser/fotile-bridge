@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 import time
 from typing import Optional
 
@@ -35,6 +37,10 @@ class MqttBridge:
         self._last_sync = {}
         self._start_pending = set()  # 发出启动后，等设备离开待机/暂停才解除锁定
         self._wake_requests = {}  # key -> 有期限的一次开机后启动请求
+        self._n10_programs = {}
+        self._program_state_sent = {}
+        self._selection_path = os.path.join(cfg.data_dir, "n10_programs.json")
+        self._load_programs()
         self.mirror = None
 
     # ---- paho ----
@@ -46,13 +52,14 @@ class MqttBridge:
         client.on_connect = self._on_connect
         client.on_message = self._on_message
         client.connect("127.0.0.1", self.cfg.mqtt_port, keepalive=30)
-        client.loop_start()
         self.client = client
+        client.loop_start()
         LOG.info("bridge connected to local broker :%s", self.cfg.mqtt_port)
 
     def _on_connect(self, client, userdata, flags, reason_code, properties=None):
         for key in list(self._wake_requests):
             self._cancel_wake(key, "MQTT reconnect")
+        self._program_state_sent.clear()
         self._online.clear()
         self._last_sync.clear()
         self._live_state.clear()
@@ -63,6 +70,8 @@ class MqttBridge:
         client.subscribe("fotile/+/+/raw")
         client.subscribe("fotile/+/+/program")
         client.subscribe("fotile/+/+/param")
+        for did in self._n10_programs:
+            self._publish_program(did)
         LOG.info("subscribed sync/#, fotile/state/#, fotile/+/+/set")
 
     def publish(self, topic: str, payload: str, retain: bool = False) -> None:
@@ -101,7 +110,9 @@ class MqttBridge:
             name = name.strip().strip('"')
             parts = topic.split("/")
             if len(parts) == 4:
-                self._cancel_wake((parts[1].upper(), parts[2]), "program selection changed")
+                if parts[1].upper() == "102FA":
+                    self._select_n10(parts[2], name, retained=getattr(msg, "retain", False))
+                    return
                 self._programs[parts[2]] = name
                 LOG.info("program selection only (no start): topic=%s program=%s", topic, name)
             return
@@ -174,6 +185,8 @@ class MqttBridge:
             return
         self._sync_gsc_selection(profile, product_id, device_id, merged)
         self.discovery.ensure(profile, device_id, merged)
+        if product_id == "102FA":
+            self._publish_program(device_id)
 
     def _sync_gsc_selection(self, profile, product_id: str, device_id: str, state: dict) -> None:
         """设备自己启动果蔬篮程序时，把选择器同步成对应名字。"""
@@ -201,6 +214,8 @@ class MqttBridge:
             self.discovery.ensure_generic(product_id, device_id, payload)
         else:
             self.discovery.ensure(profile, device_id, payload)
+            if product_id == "102FA":
+                self._publish_program(device_id)
 
     def _handle_raw(self, topic: str, payload: dict) -> None:
         parts = topic.split("/")
@@ -221,8 +236,10 @@ class MqttBridge:
         control_topic = f"control/{product_id}/{device_id}"
 
         if product_id == "102FA":
-            LOG.info("N10 command received topic=%s keys=%s program=%s", topic,
-                     list(payload), payload.get("start_program"))
+            LOG.info("N10 command received topic=%s keys=%s program=%s selected=%s pending=%s", topic,
+                     list(payload), payload.get("start_program"), self._n10_programs.get(device_id),
+                     "wake" if (product_id, device_id) in self._wake_requests else
+                     "awaiting-device-report" if (product_id, device_id) in self._start_pending else "no")
             if "start_program" not in payload:
                 self._cancel_wake((product_id, device_id), "new control command")
             elif set(payload) != {"start_program"}:
@@ -278,7 +295,7 @@ class MqttBridge:
                     return
                 if not self._can_start_n10(product_id, device_id):
                     return
-            name = self._programs.get(device_id, "")
+            name = (self._n10_programs if product_id == "102FA" else self._programs).get(device_id, "")
             spec = (profile.programs or {}).get(name)
             if not spec and product_id != "102FA":
                 # add-on 重启后 HA 不会重发未变化的 select 值，回退到第一个程序（日常洗）
@@ -287,7 +304,7 @@ class MqttBridge:
                     LOG.warning("no program selected for %s, fallback to %s", device_id, fallback)
                     name, spec = fallback, profile.programs[fallback]
             if not spec:
-                LOG.warning("unknown program %s for %s", name, device_id)
+                LOG.warning("start rejected device=%s: no valid bridge selection (%s); select a program first", device_id, name)
                 return
             params = self._params.get(device_id, {})
             store = params.get("StoreTotalTime")
@@ -359,6 +376,70 @@ class MqttBridge:
                 continue
             self.publish(control_topic, json.dumps(body), False)
             LOG.info("mapped command %s=%s -> %s", name, value, body)
+
+    def _load_programs(self):
+        try:
+            with open(self._selection_path, encoding="utf-8") as source:
+                data = json.load(source)
+            if not isinstance(data, dict) or data.get("version") != 1:
+                return
+            entries = data.get("programs", {})
+            profile = self.profiles.get("102FA")
+            if isinstance(entries, dict) and profile:
+                self._n10_programs.update({did: name for did, name in entries.items()
+                                       if isinstance(did, str) and isinstance(name, str)
+                                       and name in profile.programs})
+                self._programs.update(self._n10_programs)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError) as exc:
+            LOG.warning("N10 selection restore failed: %s", exc)
+
+    def _save_programs(self):
+        temporary = None
+        try:
+            os.makedirs(self.cfg.data_dir, exist_ok=True)
+            profile = self.profiles.get("102FA")
+            entries = {did: name for did, name in self._n10_programs.items()
+                       if profile and name in profile.programs}
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.cfg.data_dir,
+                                             prefix=".n10-programs-", delete=False) as target:
+                temporary = target.name
+                json.dump({"version": 1, "programs": entries}, target, ensure_ascii=False)
+            os.replace(temporary, self._selection_path)
+        except OSError as exc:
+            LOG.warning("N10 selection persistence failed (memory only): %s", exc)
+        finally:
+            if temporary and os.path.exists(temporary):
+                os.unlink(temporary)
+
+    def _publish_program(self, device_id, force=False):
+        # MQTT select 用字面 None 重置为 unknown，空串会被 HA 忽略。
+        name = self._n10_programs.get(device_id) or "None"
+        if force or self._program_state_sent.get(device_id) != name:
+            self.publish(f"fotile/102FA/{device_id}/selected_program", name, True)
+            self._program_state_sent[device_id] = name
+
+    def _select_n10(self, device_id, name, retained=False):
+        profile = self.profiles.get("102FA")
+        previous = self._n10_programs.get(device_id)
+        if not profile or name not in profile.programs:
+            LOG.warning("N10 invalid selection rejected device=%s program=%s", device_id, name)
+            self._publish_program(device_id, force=True)
+            return
+        if retained and previous is not None:
+            # 迁移旧版 retained 命令时，本地已确认选择优先；不把命令当状态。
+            LOG.info("N10 legacy retained selection ignored device=%s confirmed=%s", device_id, previous)
+            self._publish_program(device_id, force=True)
+            return
+        if previous != name:
+            self._cancel_wake(("102FA", device_id), "program selection changed")
+        self._programs[device_id] = name
+        self._n10_programs[device_id] = name
+        self._save_programs()
+        self._publish_program(device_id, force=True)
+        LOG.info("program selection only (no start): device=%s program=%s changed=%s",
+                 device_id, name, previous != name)
 
     def _cancel_wake(self, key, reason):
         request = self._wake_requests.pop(key, None)

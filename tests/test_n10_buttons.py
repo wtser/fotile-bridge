@@ -1,6 +1,9 @@
 """N10 选择后启动的离线协议、安全与 Discovery 迁移回归。"""
 import json
 import time
+import tempfile
+
+from test_bridge import Config
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +17,9 @@ def message(bridge, topic, body, retain=False):
 
 
 def ready():
-    bridge = make_bridge()
+    temporary = tempfile.TemporaryDirectory(prefix="fotile-n10-")
+    bridge = make_bridge(Config(data_dir=temporary.name))
+    bridge._test_data_dir = temporary
     message(bridge, "fotile/availability/test", "online", retain=True)
     bridge._handle_sync("sync/102FA/test", {
         "WorkState": 1, "RunState": 0, "ErrorNum": 0,
@@ -53,7 +58,7 @@ def test_select_then_start_all_modes(name, mode, add, store, powered_off):
     start = cfgs["homeassistant/button/fotile_102FA_test_btn_start_program/config"]
     assert len(select["options"]) == 14
     assert "[0, 1, 3]" in select["availability"][0]["value_template"]
-    assert select["retain"] is True
+    assert select["retain"] is False
     message(bridge, select["command_topic"], name)
     assert controls(bridge) == []
     bridge._params["test"] = {"StoreTotalTime": 7}
@@ -299,8 +304,8 @@ def test_off_select_then_generic_start_preserves_selection():
     select = next(json.loads(p) for t, p, _ in cfgs if t.endswith("_test_program/config"))
     assert "不启动" in select["name"]
     assert "[0, 1, 3]" in select["availability"][0]["value_template"]
-    assert select["retain"] is True
-    message(bridge, select["command_topic"], "超净洗", retain=True)
+    assert select["retain"] is False
+    message(bridge, select["command_topic"], "超净洗")
     assert controls(bridge) == []
     assert bridge._programs["test"] == "超净洗"
     start = next(json.loads(p) for t, p, _ in cfgs if t.endswith("_btn_start_program/config"))
@@ -316,8 +321,10 @@ def test_generic_start_without_valid_selection_never_defaults():
     for selected in (None, "无效选择"):
         bridge = off()
         bridge._programs.clear()
+        bridge._n10_programs.clear()
         if selected is not None:
             bridge._programs["test"] = selected
+            bridge._n10_programs["test"] = selected
         message(bridge, "fotile/102FA/test/set", '{"start_program":1}')
         assert controls(bridge) == []
 

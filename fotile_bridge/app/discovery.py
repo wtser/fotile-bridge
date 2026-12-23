@@ -197,6 +197,9 @@ class Discovery:
                 "icon": "mdi:dishwasher",
                 "device": device,
             }
+            if product_id == "102FA":
+                payload.update(state_topic=f"fotile/{product_id}/{device_id}/selected_program",
+                               optimistic=False, retain=False)
             # 运行中不允许改程序设置；插入果蔬篮时设备也不允许启动碗碟程序
             avail = self._availability(
                 state_topic,

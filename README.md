@@ -203,7 +203,7 @@ ssh root@192.168.31.2 'nft list table ip fotile_relay | grep counter'
 预冲洗 128、母婴洗 129、静音洗 130、蒸汽消杀 132、独立烘干 133、餐前暖碟 136。
 谷电洗（135）走预约流程，暂未实现。
 
-### N10（102FA）选择程序后启动（0.11.18）
+### N10（102FA）选择程序后启动（0.11.19）
 
 N10 使用一个“洗碗程序选择（不启动）”select 和一个“启动所选洗碗程序”按钮，
 保留电源、继续、暂停、取消。选择器包含全部 14 种程序：
@@ -231,8 +231,14 @@ N10 使用一个“洗碗程序选择（不启动）”select 和一个“启动
 通用启动按钮、其他机型或其他设备。旧按钮的名称式启动命令也会被拒绝，避免残留入口启动。
 
 **使用方法：**设备在线关机时也可以先选模式，选择不会下发任何设备控制命令；
-然后按“启动所选洗碗程序”。选择在桥进程运行期间保留，MQTT select 的 retained 命令
-在 broker 保留并回放时可恢复；插件本地 broker 未开启持久化，因此重启不保证选择恢复。
+然后按“启动所选洗碗程序”。0.11.19 增加选择确认：HA 从桥的
+`fotile/102FA/<设备ID>/selected_program` 读取实际选择，关闭乐观显示，选择命令不再 retained，
+桥确认后才显示成功。有效选择原子保存到插件数据目录的 `n10_programs.json`，仅保存设备 ID
+与程序名，不含凭据；插件重启会校验 profile 后恢复并回报 HA，不会自动启动。
+写入失败会记录 `selection persistence failed`，本次进程内选择与确认仍有效，重启可能丢失。
+首次升级若没有保存的选择且旧 retained 命令也未回放，HA 显示 unknown，需要手动选一次；
+已有本地确认选择时忽略旧 retained 选择重放，新的非 retained 选择可以正常更改。
+同值选择仅重新确认，不会取消正在等待开机的请求；实际改选仍取消等待。
 没有有效选择时拒绝启动并要求重新选择，N10 不再静默回退日常洗。
 
 稳定 ID 继续沿用 `fotile_102FA_<设备ID>_program`（select）及
@@ -257,6 +263,8 @@ N10 使用一个“洗碗程序选择（不启动）”select 和一个“启动
 - 发出启动后锁定重复请求，重复待机/关机上报不解锁，运行/完成/预约等待上报才解锁。
   若设备始终未接受启动，需检查日志与设备，再重启插件并等待实时上报、重新选程序后重试。
   锁定为内存状态，重启不提供恰好一次投递保证；MQTT 已发送也不代表设备已执行。
+  0.11.19 日志用 pending=wake / awaiting-device-report 区分开机等待与等待设备运行确认，
+  不因超时或反复按键自动重试启动；未确认的重复锁定仍需按上述方式检查后恢复。
 - 启动报文保留 profile 的 `AddFunH`、`AddFunL` 等字段；保洁天数沿用设置/状态，
   缺省为已抓到的 N10 值 1（其他机型仍为原值 10），不支持保洁的模式固定为 0。
 
@@ -269,7 +277,7 @@ N10 使用一个“洗碗程序选择（不启动）”select 和一个“启动
 
 **已有 HomeKit Bridge 的配置（手动操作）：**
 
-1. 升级插件到 0.11.18，等待 N10 状态上报及 Discovery 更新。
+1. 升级插件到 0.11.19，等待 N10 状态上报及 Discovery 更新。
 2. 在已有 HomeKit Bridge 的实体筛选中保留 N10 的程序 select、通用启动、电源、继续、
    暂停、取消；旧 14 个独立按钮会由 MQTT Discovery 清理，不必新建或重新配对桥。
    YAML 管理的桥在原筛选中使用 HA 实际显示的实体 ID 后重载该桥。
@@ -277,16 +285,30 @@ N10 使用一个“洗碗程序选择（不启动）”select 和一个“启动
    “启动所选洗碗程序”开关。它不会像空调模式选择那样自动启动，也不表示洗碗机运行状态。
    如需 Siri，可以分别呼叫程序选项与启动按钮，或创建先选模式再启动的家庭场景。
 
+MQTT select 的状态确认规则见 [官方文档](https://www.home-assistant.io/integrations/select.mqtt/)。
 HomeKit 的 select 和 button 映射见
 [Home Assistant 官方文档](https://www.home-assistant.io/integrations/homekit/)。
 
+**回归调查边界：**用户确认可用基线是 0.11.16，0.11.17 和 0.11.18 尚无现场可用确认。
+离线对照三个版本：有效选择且在线待机均下发完整启动；0.11.17 新增实时在线/状态/远控等
+服务端保护；0.11.18 增加电源一致性检查，且不再在缺选择时默认日常洗。
+已复现并修复桥重启后选择丢失与同值选择误取消等待。没有用户现场日志，不能断言这两点
+就是此次实际原因；本次没有放宽运行/离线/故障/禁止远控等保护，也没有猜测新设备指令。
+
 **若仍不启动，最少需要以下脱敏日志（无需密码或 CONNECT 报文）：**
+
+- 先确认实际安装版本（插件信息页，0.11.19 起启动日志也有 `ready version=`），
+  入口是 HA 还是 HomeKit，以及操作前电源是关机、待机还是暂停。
+- 升级后如选择为 unknown，手动选一次程序，确认 HA 的选择状态已回到所选值；
+  提供 `selected_program` 状态、`program` 命令及 `set` 命令的时间、载荷、retain 标志。
+  再次选择同一个程序只用于确认，不会直接启动。
+
 
 - HA 中所点的实际实体 ID，以及该 select 的 `command_topic`、通用启动按钮的
   `command_topic` / `payload_press`，用来确认 HomeKit 点的是选择还是启动。
 - 一次操作前约 5 秒至后 20 秒的插件日志：`program selection only` 表示只选模式；
   `N10 command received`、`wake sent`、`start sent`、`start rejected`、`wake/start aborted`
-  显示收到什么、是否等待、拒绝原因与完整最终启动 JSON。没有收到 set 就检查 HA/桥筛选。
+  显示桥实际 selected、pending 阶段、是否等待、拒绝原因与完整最终启动 JSON。没有收到 set 就检查 HA/桥筛选。
 - 同时段 relay 的 `published control via cloud` / `inject skipped` / 写入失败日志，
   以及 sync 中的 `PowerSwitchAll`、`WorkState`、`RunState`、`WorkMode`、`ErrorNum`、
   `AllowRemoteControl`、`StoreTotalTime`（可临时用 debug 查看安全状态摘要）。

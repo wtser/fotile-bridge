@@ -22,8 +22,8 @@ class FakeClient:
         self.sent.append((topic, payload, retain))
 
 
-def make_bridge():
-    bridge = MqttBridge(Config(), ProfileStore(PROFILE_DIR))
+def make_bridge(cfg=None):
+    bridge = MqttBridge(cfg or Config(), ProfileStore(PROFILE_DIR))
     bridge.client = FakeClient()
     return bridge
 
