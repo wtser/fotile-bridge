@@ -277,7 +277,7 @@
     },
     "start_program": {
       "button": {
-        "name": "启动所选洗碗程序"
+        "name": "启动洗碗程序"
       },
       "program": true
     }

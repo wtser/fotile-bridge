@@ -5,7 +5,6 @@ import asyncio
 import logging
 import os
 
-from . import __version__
 from .cloud import CloudServer
 from .cloud_mirror import CloudMirror
 from .relay import MqttRelay
@@ -55,7 +54,7 @@ async def run() -> None:
         except Exception as exc:  # noqa: BLE001
             LOG.error("cloud mirror failed to start: %s", exc)
 
-    LOG.info("fotile bridge ready version=%s", __version__)
+    LOG.info("fotile bridge ready")
     await asyncio.Event().wait()
 
 

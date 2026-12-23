@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Callable, Dict, List, Optional, Set
+from typing import Callable, Dict, List, Set
 
 from .profile import Field, Profile
 
@@ -132,7 +132,7 @@ class Discovery:
         power_key: str,
         model: str,
         controls: List[dict],
-        programs: Dict[str, dict],
+        programs: Dict[str, int],
         text_controls: List[dict],
         switches: List[dict],
         gsc: Dict[str, dict],
@@ -188,7 +188,7 @@ class Discovery:
                 f"'{int(v.get('WorkMode', 0))}': '{name}'" for name, v in programs.items()
             )
             payload = {
-                "name": "洗碗程序选择（不启动）" if product_id == "102FA" else "碗碟程序",
+                "name": "碗碟程序",
                 "unique_id": node,
                 "object_id": node,
                 "command_topic": f"fotile/{product_id}/{device_id}/program",
@@ -197,13 +197,10 @@ class Discovery:
                 "icon": "mdi:dishwasher",
                 "device": device,
             }
-            if product_id == "102FA":
-                payload.update(state_topic=f"fotile/{product_id}/{device_id}/selected_program",
-                               optimistic=False, retain=False)
             # 运行中不允许改程序设置；插入果蔬篮时设备也不允许启动碗碟程序
             avail = self._availability(
                 state_topic,
-                ("WorkState", [0, 1, 3] if product_id == "102FA" else [1, 3]),
+                ("WorkState", [1, 3]),
                 (basket_field, [0]) if basket_field else None,
             )
             if avail:
@@ -224,11 +221,9 @@ class Discovery:
                 "icon": btn.get("icon", "mdi:gesture-tap-button"),
                 "device": device,
             }
-            if product_id == "102FA":
-                payload["retain"] = False
             rules = {
                 # 启动程序：待机/关机时可设置；运行或暂停时不行
-                "start_program": [("WorkState", [0, 1, 3] if product_id == "102FA" else [1, 3]), (basket_field, [0]) if basket_field else None],
+                "start_program": [("WorkState", [1, 3]), (basket_field, [0]) if basket_field else None],
                 # 继续：仅暂停中可用（启动之后再出现）
                 "start": [("WorkState", [3])],
                 # 暂停：仅运行中
@@ -427,10 +422,6 @@ class Discovery:
             f"homeassistant/sensor/{base}_StoreTotalTime/config",
         ):
             self.publish(topic, "", True)
-        if product_id == "102FA":
-            # 0.11.17 曾发布的精确迁移清单。不得按当前 profile 扩展或用通配符删除。
-            for mode in (0, 1, 2, 3, 4, 5, 6, 128, 129, 130, 131, 132, 133, 136):
-                self.publish(f"homeassistant/button/{base}_start_program_{mode}/config", "", True)
         self._cleaned.add(key)
 
     def _publish_text_controls(self, device: dict, state_topic: str, product_id: str, device_id: str, text_controls: list) -> None:

@@ -41,7 +41,6 @@ if bridge_host:
         'topic fotile/state/# out 0',
         'topic fotile/availability/# out 0',
         'topic fotile/+/+/gsc_program out 0',
-        'topic fotile/+/+/selected_program out 0',
         'topic fotile/+/+/set in 0',
         'topic fotile/+/+/program in 0',
         'topic fotile/+/+/param in 0',
