@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Callable, Dict, List, Set
+from typing import Callable, Dict, List, Optional, Set
 
 from .profile import Field, Profile
 
@@ -132,7 +132,7 @@ class Discovery:
         power_key: str,
         model: str,
         controls: List[dict],
-        programs: Dict[str, int],
+        programs: Dict[str, dict],
         text_controls: List[dict],
         switches: List[dict],
         gsc: Dict[str, dict],
@@ -206,6 +206,26 @@ class Discovery:
             if avail:
                 payload["availability"] = avail
             self.publish(f"homeassistant/select/{node}/config", json.dumps(self._finish(payload), ensure_ascii=False), True)
+
+        # N10 专属一键启动：以协议模式编号标识，改中文名或调整顺序不改变实体 ID。
+        if product_id == "102FA":
+            for name, spec in programs.items():
+                mode = int(spec["WorkMode"])
+                node = f"fotile_{product_id}_{device_id}_start_program_{mode}"
+                payload = {
+                    "name": f"洗碗机{name}",
+                    "unique_id": node,
+                    "object_id": node,
+                    "command_topic": f"fotile/{product_id}/{device_id}/set",
+                    "payload_press": json.dumps({"start_program": name}, ensure_ascii=False),
+                    "retain": False,
+                    "qos": 0,
+                    "icon": "mdi:dishwasher",
+                    "device": device,
+                    "availability": self._availability(state_topic, ("WorkState", [1, 3])),
+                }
+                self.publish(f"homeassistant/button/{node}/config",
+                             json.dumps(self._finish(payload), ensure_ascii=False), True)
 
         for name, spec in commands.items():
             if not isinstance(spec, dict) or "button" not in spec:

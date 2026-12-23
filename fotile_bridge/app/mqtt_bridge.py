@@ -28,6 +28,10 @@ class MqttBridge:
         self._programs = {}  # device_id -> 选中的程序名
         self._gsc_programs = {}  # device_id -> 选中的果蔬篮程序名
         self._params = {}  # device_id -> {字段: 值}，启动时带上
+        self._online = {}  # device_id -> relay 发布的在线状态
+        self._live_state = {}  # 仅设备实时 sync，retained 状态不能授权启动
+        self._last_sync = {}
+        self._start_pending = set()  # 发出启动后，等设备离开待机/暂停才解除锁定
         self.mirror = None
 
     # ---- paho ----
@@ -44,6 +48,10 @@ class MqttBridge:
         LOG.info("bridge connected to local broker :%s", self.cfg.mqtt_port)
 
     def _on_connect(self, client, userdata, flags, reason_code, properties=None):
+        self._online.clear()
+        self._last_sync.clear()
+        self._live_state.clear()
+        client.subscribe("fotile/availability/+")
         client.subscribe("sync/#")
         client.subscribe("fotile/state/#")
         client.subscribe("fotile/+/+/set")
@@ -61,6 +69,15 @@ class MqttBridge:
     def _on_message(self, client, userdata, msg):
         topic = msg.topic
         raw = msg.payload.decode("utf-8", "replace")
+        if topic.startswith("fotile/availability/"):
+            self._online[topic.rsplit("/", 1)[-1]] = raw == "online"
+            return
+        # 启动命令永远不能从 broker 的 retained 历史重放。
+        parts = topic.split("/")
+        if (len(parts) == 4 and parts[0] == "fotile" and parts[1].upper() == "102FA"
+                and parts[3] == "set" and getattr(msg, "retain", False)):
+            LOG.warning("ignored retained N10 command on %s", topic)
+            return
         if topic.endswith("/program"):
             # select 可能发原始字符串，也可能发 JSON
             name = raw
@@ -84,8 +101,10 @@ class MqttBridge:
             LOG.debug("non-json message on %s", topic)
             return
 
+        if not isinstance(payload, dict):
+            return
         if topic.startswith("sync/"):
-            self._handle_sync(topic, payload)
+            self._handle_sync(topic, payload, live=not getattr(msg, "retain", False))
         elif topic.startswith("fotile/state/"):
             self._handle_retained_state(topic, payload)
         elif topic.startswith("fotile/") and topic.endswith("/param"):
@@ -103,12 +122,21 @@ class MqttBridge:
         elif topic.startswith("fotile/") and topic.endswith("/set"):
             self._handle_command(topic, payload)
 
-    def _handle_sync(self, topic: str, payload: dict) -> None:
+    def _handle_sync(self, topic: str, payload: dict, live: bool = True) -> None:
         parts = topic.split("/")
         if len(parts) != 3:
             return
         product_id, device_id = parts[1].upper(), parts[2]
         key = (product_id, device_id)
+        if live and product_id == "102FA":
+            current = dict(self._live_state.get(key) or {})
+            current.update(payload)
+            self._live_state[key] = current
+            # 要求当前状态字段也来自新鲜上报，普通心跳不延长启动许可。
+            if "WorkState" in payload:
+                self._last_sync[key] = time.monotonic()
+                if payload["WorkState"] in (0, 2, 4, 6):
+                    self._start_pending.discard(key)
         merged = dict(self._state.get(key) or {})
         merged.update(payload)
         self._state[key] = merged
@@ -171,6 +199,9 @@ class MqttBridge:
         profile = self.profiles.get(product_id)
         control_topic = f"control/{product_id}/{device_id}"
 
+        if product_id == "102FA" and "start_program" in payload and set(payload) != {"start_program"}:
+            return
+
         if "raw" in payload and isinstance(payload["raw"], dict):
             self.publish(control_topic, json.dumps(payload["raw"]), False)
             LOG.info("raw command -> %s %s", control_topic, payload["raw"])
@@ -210,9 +241,20 @@ class MqttBridge:
             return
 
         if profile is not None and "start_program" in payload:
-            name = self._programs.get(device_id, "")
+            requested = payload["start_program"]
+            explicit = isinstance(requested, str)
+            if explicit and product_id != "102FA":
+                return
+            if product_id == "102FA":
+                if set(payload) != {"start_program"} or (not explicit and type(requested) is not int):
+                    return
+                if not explicit and requested != 1:
+                    return
+                if not self._can_start_n10(product_id, device_id):
+                    return
+            name = requested if explicit else self._programs.get(device_id, "")
             spec = (profile.programs or {}).get(name)
-            if not spec:
+            if not spec and not explicit:
                 # add-on 重启后 HA 不会重发未变化的 select 值，回退到第一个程序（日常洗）
                 fallback = next(iter(profile.programs or {}), "")
                 if fallback:
@@ -234,6 +276,8 @@ class MqttBridge:
             }
             if "AddFunH" in spec:
                 body["AddFunH"] = int(spec["AddFunH"])
+            if product_id == "102FA":
+                self._start_pending.add((product_id, device_id))
             self.publish(control_topic, json.dumps(body), False)
             LOG.info("start selected program %s (WorkMode=%s)", name, body["WorkMode"])
             return
@@ -284,3 +328,21 @@ class MqttBridge:
                 continue
             self.publish(control_topic, json.dumps(body), False)
             LOG.info("mapped command %s=%s -> %s", name, value, body)
+
+    def _can_start_n10(self, product_id: str, device_id: str) -> bool:
+        key = (product_id, device_id)
+        state = self._live_state.get(key, {})
+        last = self._last_sync.get(key)
+        allowed = (
+            self._online.get(device_id, False)
+            and last is not None
+            and time.monotonic() - last <= self.cfg.availability_fresh
+            and state.get("WorkState") in (1, 3)
+            and state.get("RunState", 0) == 0
+            and state.get("ErrorNum", 0) == 0
+            and state.get("AllowRemoteControl", 1) == 1
+            and key not in self._start_pending
+        )
+        if not allowed:
+            LOG.warning("N10 start rejected for %s: offline, stale, unsafe or pending", device_id)
+        return bool(allowed)
