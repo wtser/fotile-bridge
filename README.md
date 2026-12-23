@@ -203,58 +203,97 @@ ssh root@192.168.31.2 'nft list table ip fotile_relay | grep counter'
 预冲洗 128、母婴洗 129、静音洗 130、蒸汽消杀 132、独立烘干 133、餐前暖碟 136。
 谷电洗（135）走预约流程，暂未实现。
 
-### N10（102FA）一键启动与 Siri（0.11.17）
+### N10（102FA）选择程序后启动（0.11.18）
 
-仅 N10 增加 14 个 MQTT Discovery 按钮，直接从 `profiles/102FA.json` 的
-`programs` 生成；程序选择器、电源、启动所选程序、继续、暂停、取消均保留。
+N10 使用一个“洗碗程序选择（不启动）”select 和一个“启动所选洗碗程序”按钮，
+保留电源、继续、暂停、取消。选择器包含全部 14 种程序：
 
-| 按钮名称 | WorkMode |
+| 程序 | WorkMode |
 |---|---|
-| 洗碗机日常洗 | 0 |
-| 洗碗机超快洗 | 1 |
-| 洗碗机超净洗 | 2 |
-| 洗碗机晶亮洗 | 3 |
-| 洗碗机蒸汽清洁 | 4 |
-| 洗碗机节能洗 | 5 |
-| 洗碗机智能洗 | 6 |
-| 洗碗机预冲洗 | 128 |
-| 洗碗机母婴洗 | 129 |
-| 洗碗机静音洗 | 130 |
-| 洗碗机煲仔锅 | 131 |
-| 洗碗机独立消杀 | 132 |
-| 洗碗机独立烘干 | 133 |
-| 洗碗机餐前暖碟 | 136 |
+| 日常洗 | 0 |
+| 超快洗 | 1 |
+| 超净洗 | 2 |
+| 晶亮洗 | 3 |
+| 蒸汽清洁 | 4 |
+| 节能洗 | 5 |
+| 智能洗 | 6 |
+| 预冲洗 | 128 |
+| 母婴洗 | 129 |
+| 静音洗 | 130 |
+| 煲仔锅 | 131 |
+| 独立消杀 | 132 |
+| 独立烘干 | 133 |
+| 餐前暖碟 | 136 |
 
-每个按钮的稳定 `unique_id` 为 `fotile_102FA_<设备ID>_start_program_<WorkMode>`，
-不受中文名称或 profile 排序影响。Discovery 配置 retained 保存，按钮命令明确
-`retain: false`、QoS 0，发到原有 `fotile/102FA/<设备ID>/set`，例如
-`{"start_program":"日常洗"}`。明确指定程序时，未知名称直接拒绝，不回退、不读取或改写
-选择器。启动仍复用原启动报文：`WorkMode`、`WorkState:1`、`AddFunH`、`AddFunL`、
-`StoreTotalTime`、`PowerSwitchAll:1`；保洁天数沿用设置/状态值，无保洁的程序强制为 0。
+0.11.18 按用户要求移除 0.11.17 的 14 个独立启动按钮。升级时仅向当前 N10 设备的
+`homeassistant/button/fotile_102FA_<设备ID>_start_program_<WorkMode>/config`
+发送空 retained 配置，模式编号严格为上表 14 个旧编号；不使用通配符，也不删除选择器、
+通用启动按钮、其他机型或其他设备。旧按钮的名称式启动命令也会被拒绝，避免残留入口启动。
 
-N10 的新按钮和原“启动洗碗程序”共用服务端检查：必须收到 relay 的在线状态，以及
-`availability_fresh` 秒内实时 sync 的 `WorkState`（默认 900 秒），且工作状态为待机或暂停
-（1/3）。若上报运行中、故障、禁止远程控制，也拒绝启动。retained 状态恢复不能授权启动，
-retained N10 set 命令重放会被忽略；自定义 MQTT 发布者也必须使用非 retained 命令。
-每次发送后锁定后续启动，重复待机上报不会解锁；设备实时上报运行、关机、完成或预约等待（2/0/4/6）后才解除锁定。
-若启动未被设备接受且始终未发生状态变化，需要检查设备和日志，再重启插件并等待实时上报。
-重启会清除内存中的重复锁定；这不是持久化的恰好一次投递保证，也不代表设备已接受命令。
-HA 按钮显示沿用工作状态与在线可用性，其他拒绝原因请查插件日志。门锁字段不代表门已关闭，
-设备自身的硬件保护仍由设备执行；N10 的预留字段 `ConvBowlPlace` 不参与果蔬篮判断。
+**使用方法：**设备在线关机时也可以先选模式，选择不会下发任何设备控制命令；
+然后按“启动所选洗碗程序”。选择在桥进程运行期间保留，MQTT select 的 retained 命令
+在 broker 保留并回放时可恢复；插件本地 broker 未开启持久化，因此重启不保证选择恢复。
+没有有效选择时拒绝启动并要求重新选择，N10 不再静默回退日常洗。
 
-**加入已有 HomeKit Bridge（手动操作，无需新建或重新配对桥）：**
+稳定 ID 继续沿用 `fotile_102FA_<设备ID>_program`（select）及
+`fotile_102FA_<设备ID>_btn_start_program`（button）。选择命令走
+`fotile/102FA/<设备ID>/program`，只保存名字；启动命令走
+`fotile/102FA/<设备ID>/set`，载荷为 `{"start_program":1}`，最终设备控制主题为
+`control/102FA/<设备ID>`。启动与最终控制均非 retained。
 
-1. 升级插件到 0.11.17，等待 N10 状态上报；在 HA 的 MQTT 设备页面确认这 14 个按钮出现。
-2. 进入“设置 → 设备与服务 → HomeKit Bridge”，打开已有桥的配置，调整实体筛选，
-   在 `button` 域中加入所需的“洗碗机…”按钮；保留原有实体选择。若桥由 YAML 管理，
-   则在该桥现有的 `filter.include_entities` 中追加 HA 实际显示的按钮实体 ID，并重载该桥。
-3. Apple 家庭中这些按钮呈现为开关。可放进“厨房”，使用“嘿 Siri，打开洗碗机日常洗”，
-   或创建调用该按钮的家庭场景并用场景名称呼叫 Siri；按钮执行的是启动动作，不表示运行状态。
+启动流程和安全检查：
 
-HomeKit Bridge 对 `button` 的映射及筛选方式见
+- Discovery 允许在线设备在 `WorkState=0/1/3` 时选择及启动；关机不等于离线。
+  服务端还要求收到 relay 在线状态、`availability_fresh` 秒内实时 sync 的 `WorkState`
+  （默认 900 秒）；运行、故障或已上报禁止远控时拒绝。retained 状态不能授权启动，
+  retained N10 set 重放被忽略。
+- 已待机直接发所选程序的完整启动报文；保留原暂停状态启动入口及继续、暂停、取消。
+- 关机必须有实时 `WorkState=0` 与 `PowerSwitchAll=0`，先只发已验证的
+  `{"PowerSwitchAll":1}`。最多等 15 秒，收到请求之后的实时待机 `WorkState=1`
+  和电源 `PowerSwitchAll=1` 确认才启动，支持分两次上报，不用固定延时猜测开机完成。
+- 等待期间重复按启动不替换请求；取消、其他控制、改选程序、改参数、离线、MQTT 重连、
+  故障、远控禁止或意外工作状态会终止等待。15 秒期限在后续事件处理前检查，
+  没有后台延迟发指令的定时器；即使之后才收到待机，也不会补启动。
+- 发出启动后锁定重复请求，重复待机/关机上报不解锁，运行/完成/预约等待上报才解锁。
+  若设备始终未接受启动，需检查日志与设备，再重启插件并等待实时上报、重新选程序后重试。
+  锁定为内存状态，重启不提供恰好一次投递保证；MQTT 已发送也不代表设备已执行。
+- 启动报文保留 profile 的 `AddFunH`、`AddFunL` 等字段；保洁天数沿用设置/状态，
+  缺省为已抓到的 N10 值 1（其他机型仍为原值 10），不支持保洁的模式固定为 0。
+
+**控制值与上报值必须分开理解：**已抓到的 N10 App 日常洗控制为
+`{"WorkMode":0,"WorkState":1,"AddFunH":0,"AddFunL":1,"StoreTotalTime":1,"PowerSwitchAll":1}`，
+暂停控制为 `{"WorkState":2}`，取消控制为 `{"WorkState":0}`。这些是 `control` 指令；
+不能因为状态枚举中 1 是待机、2 是运行，就把启动指令擅自改成 `WorkState=2`。
+本次保持这些已证实指令，上报解释仍沿用现有 profile，真实 N10 状态迁移需要日志确认。
+门锁字段不代表门已关闭，硬件保护由设备执行；预留字段 `ConvBowlPlace` 不作果蔬篮联锁。
+
+**已有 HomeKit Bridge 的配置（手动操作）：**
+
+1. 升级插件到 0.11.18，等待 N10 状态上报及 Discovery 更新。
+2. 在已有 HomeKit Bridge 的实体筛选中保留 N10 的程序 select、通用启动、电源、继续、
+   暂停、取消；旧 14 个独立按钮会由 MQTT Discovery 清理，不必新建或重新配对桥。
+   YAML 管理的桥在原筛选中使用 HA 实际显示的实体 ID 后重载该桥。
+3. HomeKit 将 select 显示成每个选项一个开关，这些开关只选模式；选好后再操作
+   “启动所选洗碗程序”开关。它不会像空调模式选择那样自动启动，也不表示洗碗机运行状态。
+   如需 Siri，可以分别呼叫程序选项与启动按钮，或创建先选模式再启动的家庭场景。
+
+HomeKit 的 select 和 button 映射见
 [Home Assistant 官方文档](https://www.home-assistant.io/integrations/homekit/)。
-本版本完成离线协议和回归测试，未验证真实 N10 启动、实际 HA Discovery 加载、
-HomeKit 展示或 Siri 中文识别；没有操作真机，也没有修改生产 HA、路由、桥接或保存凭据。
+
+**若仍不启动，最少需要以下脱敏日志（无需密码或 CONNECT 报文）：**
+
+- HA 中所点的实际实体 ID，以及该 select 的 `command_topic`、通用启动按钮的
+  `command_topic` / `payload_press`，用来确认 HomeKit 点的是选择还是启动。
+- 一次操作前约 5 秒至后 20 秒的插件日志：`program selection only` 表示只选模式；
+  `N10 command received`、`wake sent`、`start sent`、`start rejected`、`wake/start aborted`
+  显示收到什么、是否等待、拒绝原因与完整最终启动 JSON。没有收到 set 就检查 HA/桥筛选。
+- 同时段 relay 的 `published control via cloud` / `inject skipped` / 写入失败日志，
+  以及 sync 中的 `PowerSwitchAll`、`WorkState`、`RunState`、`WorkMode`、`ErrorNum`、
+  `AllowRemoteControl`、`StoreTotalTime`（可临时用 debug 查看安全状态摘要）。
+  `start sent` 仅证明桥已发往本地 MQTT，relay cloud 日志证明后续写入，sync 才能判断设备反应。
+
+已完成离线端到端模拟与回归，未验证真实 N10 启动、生产 HA Discovery 加载、
+HomeKit 展示或 Siri 识别；没有操作真机，未修改生产 HA、路由、桥接或保存凭据。
 
 ### 排水开关
 
