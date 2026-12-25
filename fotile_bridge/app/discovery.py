@@ -61,6 +61,29 @@ class Discovery:
         }
         self.publish(f"homeassistant/binary_sensor/{node}/config", json.dumps(payload, ensure_ascii=False), True)
 
+    def _publish_wash_complete(self, device: dict, product_id: str, device_id: str) -> None:
+        # N10 完成码 4 尚待实机确认；保持状态型实体，不把重复上报变成事件脉冲。
+        node = f"fotile_{product_id}_{device_id}_wash_complete"
+        payload = {
+            "name": "洗碗完成",
+            "unique_id": node,
+            "object_id": node,
+            "device_class": "motion",
+            "state_topic": f"fotile/state/{product_id}/{device_id}",
+            "value_template": (
+                "{{ 'ON' if value_json is defined and "
+                "(value_json.WorkState | default(none)) in [4, '4'] else 'OFF' }}"
+            ),
+            "payload_on": "ON",
+            "payload_off": "OFF",
+            "device": device,
+        }
+        self.publish(
+            f"homeassistant/binary_sensor/{node}/config",
+            json.dumps(self._finish(payload), ensure_ascii=False),
+            True,
+        )
+
     def ensure(self, profile: Profile, device_id: str, state: Dict[str, object]) -> None:
         self._avail_topic = f"fotile/availability/{device_id}"
         self._build(
@@ -150,6 +173,8 @@ class Discovery:
         }
         state_topic = f"fotile/state/{product_id}/{device_id}"
         self._publish_online(device, product_id, device_id)
+        if product_id == "102FA":
+            self._publish_wash_complete(device, product_id, device_id)
         known = {f.key for f in fields}
         published = 0
 
